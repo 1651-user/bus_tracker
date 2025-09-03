@@ -1,4 +1,9 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   runApp(const MyApp());
@@ -6,117 +11,282 @@ void main() {
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
-
-  // This widget is the root of your application.
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Flutter Demo',
-      theme: ThemeData(
-        // This is the theme of your application.
-        //
-        // TRY THIS: Try running your application with "flutter run". You'll see
-        // the application has a purple toolbar. Then, without quitting the app,
-        // try changing the seedColor in the colorScheme below to Colors.green
-        // and then invoke "hot reload" (save your changes or press the "hot
-        // reload" button in a Flutter-supported IDE, or press "r" if you used
-        // the command line to start the app).
-        //
-        // Notice that the counter didn't reset back to zero; the application
-        // state is not lost during the reload. To reset the state, use hot
-        // restart instead.
-        //
-        // This works for code too, not just values: Most code changes can be
-        // tested with just a hot reload.
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
-      ),
-      home: const MyHomePage(title: 'Flutter Demo Home Page'),
+      title: 'Evide Bus Stops',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(primarySwatch: Colors.blue),
+      home: const StopsMapScreen(),
     );
   }
 }
 
-class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key, required this.title});
+class Stop {
+  final String name;
+  final double latitude;
+  final double longitude;
+  final int timeDifference;
 
-  // This widget is the home page of your application. It is stateful, meaning
-  // that it has a State object (defined below) that contains fields that affect
-  // how it looks.
+  Stop({
+    required this.name,
+    required this.latitude,
+    required this.longitude,
+    required this.timeDifference,
+  });
 
-  // This class is the configuration for the state. It holds the values (in this
-  // case the title) provided by the parent (in this case the App widget) and
-  // used by the build method of the State. Fields in a Widget subclass are
-  // always marked "final".
+  factory Stop.fromJson(Map<String, dynamic> json) {
+    return Stop(
+      name: json['stopname'] as String? ?? 'Unknown',
+      latitude: (json['latitude'] as num?)?.toDouble() ?? 0.0,
+      longitude: (json['longitude'] as num?)?.toDouble() ?? 0.0,
+      timeDifference: (json['timedifference'] as num?)?.toInt() ?? 0,
+    );
+  }
 
-  final String title;
-
-  @override
-  State<MyHomePage> createState() => _MyHomePageState();
+  LatLng get latLng => LatLng(latitude, longitude);
 }
 
-class _MyHomePageState extends State<MyHomePage> {
-  int _counter = 0;
+class StopsMapScreen extends StatefulWidget {
+  const StopsMapScreen({super.key});
+  @override
+  State<StopsMapScreen> createState() => _StopsMapScreenState();
+}
 
-  void _incrementCounter() {
+class _StopsMapScreenState extends State<StopsMapScreen> {
+  List<Stop> _allStops = [];
+  List<Stop> _filteredStops = [];
+  Set<String> _favorites = {};
+  final TextEditingController _searchController = TextEditingController();
+  final MapController _mapController = MapController();
+  Stop? _selectedStop;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadStops();
+    _loadFavorites();
+  }
+
+  Future<void> _loadStops() async {
+    try {
+      final String response = await rootBundle.loadString('assets/mock/stops.json');
+      final List<dynamic> data = json.decode(response);
+      setState(() {
+        _allStops = data.map((json) => Stop.fromJson(json)).toList();
+        _filteredStops = List.from(_allStops); // Show all stops initially
+      });
+    } catch (e) {
+      setState(() {
+        _allStops = [Stop(name: 'Default Stop', latitude: 10.0, longitude: 76.0, timeDifference: 0)];
+        _filteredStops = List.from(_allStops);
+      });
+    }
+  }
+
+  Future<void> _loadFavorites() async {
+    final prefs = await SharedPreferences.getInstance();
     setState(() {
-      // This call to setState tells the Flutter framework that something has
-      // changed in this State, which causes it to rerun the build method below
-      // so that the display can reflect the updated values. If we changed
-      // _counter without calling setState(), then the build method would not be
-      // called again, and so nothing would appear to happen.
-      _counter++;
+      _favorites = prefs.getStringList('favorites')?.toSet() ?? {};
     });
+  }
+
+  Future<void> _toggleFavorite(String stopName) async {
+    final prefs = await SharedPreferences.getInstance();
+    setState(() {
+      if (_favorites.contains(stopName)) {
+        _favorites.remove(stopName);
+      } else {
+        _favorites.add(stopName);
+      }
+    });
+    await prefs.setStringList('favorites', _favorites.toList());
+  }
+
+  void _filterStops() {
+    final query = _searchController.text.toLowerCase().trim();
+    setState(() {
+      if (query.isEmpty) {
+        _filteredStops = List.from(_allStops); // Reset to all stops
+      } else {
+        _filteredStops = _allStops
+            .where((stop) => stop.name.toLowerCase().contains(query))
+            .toList();
+      }
+    });
+  }
+
+  void _selectStop(Stop stop) {
+    setState(() {
+      _selectedStop = stop;
+      _filteredStops = [];
+    });
+    _mapController.move(stop.latLng, 16); // Center map on stop
   }
 
   @override
   Widget build(BuildContext context) {
-    // This method is rerun every time setState is called, for instance as done
-    // by the _incrementCounter method above.
-    //
-    // The Flutter framework has been optimized to make rerunning build methods
-    // fast, so that you can just rebuild anything that needs updating rather
-    // than having to individually change instances of widgets.
     return Scaffold(
-      appBar: AppBar(
-        // TRY THIS: Try changing the color here to a specific color (to
-        // Colors.amber, perhaps?) and trigger a hot reload to see the AppBar
-        // change color while the other colors stay the same.
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        // Here we take the value from the MyHomePage object that was created by
-        // the App.build method, and use it to set our appbar title.
-        title: Text(widget.title),
-      ),
-      body: Center(
-        // Center is a layout widget. It takes a single child and positions it
-        // in the middle of the parent.
-        child: Column(
-          // Column is also a layout widget. It takes a list of children and
-          // arranges them vertically. By default, it sizes itself to fit its
-          // children horizontally, and tries to be as tall as its parent.
-          //
-          // Column has various properties to control how it sizes itself and
-          // how it positions its children. Here we use mainAxisAlignment to
-          // center the children vertically; the main axis here is the vertical
-          // axis because Columns are vertical (the cross axis would be
-          // horizontal).
-          //
-          // TRY THIS: Invoke "debug painting" (choose the "Toggle Debug Paint"
-          // action in the IDE, or press "p" in the console), to see the
-          // wireframe for each widget.
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: <Widget>[
-            const Text('You have pushed the button this many times:'),
-            Text(
-              '$_counter',
-              style: Theme.of(context).textTheme.headlineMedium,
+      body: Stack(
+        children: [
+          FlutterMap(
+            mapController: _mapController,
+            options: MapOptions(
+              initialCenter: LatLng(10.918188, 75.9248477),
+              initialZoom: 13.0,
             ),
-          ],
-        ),
+            children: [
+              TileLayer(
+                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                userAgentPackageName: 'com.example.bus_track',
+              ),
+              MarkerLayer(
+                markers: _allStops.map((stop) {
+                  final isFavorite = _favorites.contains(stop.name);
+                  return Marker(
+                    point: stop.latLng,
+                    width: 60,
+                    height: 60,
+                    child: GestureDetector(
+                      onTap: () => _selectStop(stop),
+                      child: Icon(
+                        Icons.location_pin,
+                        color: isFavorite ? Colors.yellow : Colors.red,
+                        size: 40,
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ],
+          ),
+          Positioned(
+            top: 40,
+            left: 16,
+            right: 16,
+            child: Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(30),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black26,
+                    blurRadius: 6,
+                    offset: Offset(0, 3),
+                  ),
+                ],
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _searchController,
+                      decoration: const InputDecoration(
+                        hintText: "Search bus stop...",
+                        border: InputBorder.none,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.search, color: Colors.black),
+                    onPressed: _filterStops, // Search button triggers filter
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_filteredStops.isNotEmpty)
+            Positioned(
+              top: 100,
+              left: 16,
+              right: 16,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(8),
+                  boxShadow: const [
+                    BoxShadow(color: Colors.black26, blurRadius: 6),
+                  ],
+                ),
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: _filteredStops.length,
+                  itemBuilder: (context, index) {
+                    final stop = _filteredStops[index];
+                    return ListTile(
+                      title: Text(stop.name),
+                      onTap: () => _selectStop(stop),
+                    );
+                  },
+                ),
+              ),
+            ),
+          if (_selectedStop != null)
+            Positioned(
+              bottom: 50,
+              left: 20,
+              right: 20,
+              child: Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black26,
+                      blurRadius: 10,
+                      offset: Offset(0, 5),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _selectedStop!.name,
+                            style: const TextStyle(
+                                fontSize: 18, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: Colors.blue.withOpacity(0.1),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text("${_selectedStop!.timeDifference} min",
+                              style: const TextStyle(color: Colors.blue)),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        ElevatedButton.icon(
+                          icon: Icon(
+                            _favorites.contains(_selectedStop!.name)
+                                ? Icons.star
+                                : Icons.star_border,
+                            color: Colors.yellow[700],
+                          ),
+                          label: const Text("Favorite"),
+                          onPressed: () => _toggleFavorite(_selectedStop!.name),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _incrementCounter,
-        tooltip: 'Increment',
-        child: const Icon(Icons.add),
-      ), // This trailing comma makes auto-formatting nicer for build methods.
     );
   }
 }
