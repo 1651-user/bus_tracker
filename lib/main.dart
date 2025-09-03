@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 void main() {
   runApp(const MyApp());
@@ -122,6 +123,18 @@ class _StopsMapScreenState extends State<StopsMapScreen> {
       _filteredStops = [];
     });
     _mapController.move(stop.latLng, 16); // Center map on stop
+  }
+
+  Future<void> _navigateToStop(Stop stop) async {
+    final url = Uri.parse(
+        "https://www.google.com/maps/dir/?api=1&destination=${stop.latitude},${stop.longitude}&travelmode=driving");
+    if (await canLaunchUrl(url)) {
+      await launchUrl(url, mode: LaunchMode.externalApplication);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Could not launch Google Maps")),
+      );
+    }
   }
 
   @override
@@ -278,6 +291,12 @@ class _StopsMapScreenState extends State<StopsMapScreen> {
                           ),
                           label: const Text("Favorite"),
                           onPressed: () => _toggleFavorite(_selectedStop!.name),
+                        ),
+                        ElevatedButton.icon(
+                          icon: const Icon(Icons.navigation,
+                              color: Colors.blueAccent),
+                          label: const Text("Navigate"),
+                          onPressed: () => _navigateToStop(_selectedStop!),
                         ),
                       ],
                     ),
