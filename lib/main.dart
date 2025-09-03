@@ -16,7 +16,7 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Evide Bus Stops',
-      debugShowCheckedModeBanner: false,
+      debugShowCheckedModeBanner: false, // ✅ removes DEBUG banner
       theme: ThemeData(primarySwatch: Colors.blue),
       home: const StopsMapScreen(),
     );
@@ -60,6 +60,7 @@ class _StopsMapScreenState extends State<StopsMapScreen> {
   Set<String> _favorites = {};
   final TextEditingController _searchController = TextEditingController();
   final MapController _mapController = MapController();
+
   Stop? _selectedStop;
 
   @override
@@ -67,22 +68,16 @@ class _StopsMapScreenState extends State<StopsMapScreen> {
     super.initState();
     _loadStops();
     _loadFavorites();
+    _searchController.addListener(_filterStops);
   }
 
   Future<void> _loadStops() async {
-    try {
-      final String response = await rootBundle.loadString('assets/mock/stops.json');
-      final List<dynamic> data = json.decode(response);
-      setState(() {
-        _allStops = data.map((json) => Stop.fromJson(json)).toList();
-        _filteredStops = List.from(_allStops); // Show all stops initially
-      });
-    } catch (e) {
-      setState(() {
-        _allStops = [Stop(name: 'Default Stop', latitude: 10.0, longitude: 76.0, timeDifference: 0)];
-        _filteredStops = List.from(_allStops);
-      });
-    }
+    final String response = await rootBundle.loadString('assets/mock/stops.json');
+    final List<dynamic> data = json.decode(response);
+    setState(() {
+      _allStops = data.map((json) => Stop.fromJson(json)).toList();
+      _filteredStops = [];
+    });
   }
 
   Future<void> _loadFavorites() async {
@@ -101,14 +96,14 @@ class _StopsMapScreenState extends State<StopsMapScreen> {
         _favorites.add(stopName);
       }
     });
-    await prefs.setStringList('favorites', _favorites.toList());
+    prefs.setStringList('favorites', _favorites.toList());
   }
 
   void _filterStops() {
     final query = _searchController.text.toLowerCase().trim();
     setState(() {
       if (query.isEmpty) {
-        _filteredStops = List.from(_allStops); // Reset to all stops
+        _filteredStops = [];
       } else {
         _filteredStops = _allStops
             .where((stop) => stop.name.toLowerCase().contains(query))
@@ -173,6 +168,8 @@ class _StopsMapScreenState extends State<StopsMapScreen> {
               ),
             ],
           ),
+
+          // ✅ Solid Search Bar (no blur)
           Positioned(
             top: 40,
             left: 16,
@@ -190,25 +187,18 @@ class _StopsMapScreenState extends State<StopsMapScreen> {
                 ],
               ),
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _searchController,
-                      decoration: const InputDecoration(
-                        hintText: "Search bus stop...",
-                        border: InputBorder.none,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.search, color: Colors.black),
-                    onPressed: _filterStops, // Search button triggers filter
-                  ),
-                ],
+              child: TextField(
+                controller: _searchController,
+                decoration: const InputDecoration(
+                  hintText: "Search bus stop...",
+                  border: InputBorder.none,
+                  icon: Icon(Icons.search, color: Colors.black),
+                ),
               ),
             ),
           ),
+
+          // Search results dropdown
           if (_filteredStops.isNotEmpty)
             Positioned(
               top: 100,
@@ -235,6 +225,8 @@ class _StopsMapScreenState extends State<StopsMapScreen> {
                 ),
               ),
             ),
+
+          // Floating card when stop is selected
           if (_selectedStop != null)
             Positioned(
               bottom: 50,
@@ -247,10 +239,9 @@ class _StopsMapScreenState extends State<StopsMapScreen> {
                   borderRadius: BorderRadius.circular(20),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black26,
-                      blurRadius: 10,
-                      offset: Offset(0, 5),
-                    ),
+                        color: Colors.black26,
+                        blurRadius: 10,
+                        offset: Offset(0, 5))
                   ],
                 ),
                 child: Column(
@@ -290,7 +281,8 @@ class _StopsMapScreenState extends State<StopsMapScreen> {
                             color: Colors.yellow[700],
                           ),
                           label: const Text("Favorite"),
-                          onPressed: () => _toggleFavorite(_selectedStop!.name),
+                          onPressed: () =>
+                              _toggleFavorite(_selectedStop!.name),
                         ),
                         ElevatedButton.icon(
                           icon: const Icon(Icons.navigation,
@@ -299,11 +291,26 @@ class _StopsMapScreenState extends State<StopsMapScreen> {
                           onPressed: () => _navigateToStop(_selectedStop!),
                         ),
                       ],
-                    ),
+                    )
                   ],
                 ),
               ),
             ),
+
+          // Floating action button for "my location"
+          Positioned(
+            bottom: 20,
+            right: 20,
+            child: FloatingActionButton(
+              backgroundColor: Colors.blueAccent,
+              child: const Icon(Icons.my_location, color: Colors.white),
+              onPressed: () {
+                if (_allStops.isNotEmpty) {
+                  _mapController.move(_allStops.first.latLng, 14);
+                }
+              },
+            ),
+          ),
         ],
       ),
     );
