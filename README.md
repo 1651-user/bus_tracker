@@ -1,3 +1,12 @@
+## Features
+
+- **Interactive Map**: Displays bus stops as markers on a map, with red for non-favorite stops and yellow for favorites, using OpenStreetMap tiles.
+- **Search Functionality**: Allows filtering of stops by name using a search bar and button, showing matching results in a dropdown list.
+- **Favorites Management**: Enables toggling favorite status for stops with a button, persisted across app restarts using shared preferences.
+- **Stop Details**: Shows a detailed card with the stop's name and ETA (time difference) when a marker is tapped.
+- **Navigation Support**: Provides a "Navigate" button to open Google Maps with driving directions to the selected stop.
+
+
 ## Usage
 
 ### Prerequisites
